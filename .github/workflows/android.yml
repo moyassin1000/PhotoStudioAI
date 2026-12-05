@@ -31,11 +31,11 @@ jobs:
       - run: gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:bundleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: PhotoStudioAI-V1.2-Build3-APK
+          name: PhotoStudioAI-V1.3-Build4-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: PhotoStudioAI-V1.2-Build3-unsigned-AAB
+          name: PhotoStudioAI-V1.3-Build4-unsigned-AAB
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error

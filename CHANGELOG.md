@@ -1,4 +1,6 @@
 # Changelog
+## 1.3 Build 4
+Camera preview, document PDF, recovery draft, custom crop, circle/tilt, image overlay, social/product templates, palette. Build 3 CI passed; build 4 pending.
 ## 1.2 Build 3
 Project snapshots, collage, batch operations, test interstitial/rewarded, optional self-hosted inference gateway and admin status API. SDK path fix. Not yet verified by build or device testing.
 ## 1.1 Build 2
