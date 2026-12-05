@@ -41,11 +41,14 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private var adsReady by mutableStateOf(false)
     private lateinit var testAds: TestAds
+    private lateinit var billing: PremiumBilling
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        testAds=TestAds(this)
+        billing=PremiumBilling(this)
+        testAds=TestAds(this){adsReady&&!billing.premium}
+        billing.connect()
         setContent { Studio() }
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.ADS_ENABLED) {
             val info = UserMessagingPlatform.getConsentInformation(this)
             info.requestConsentInfoUpdate(this,ConsentRequestParameters.Builder().build(),{
                 UserMessagingPlatform.loadAndShowConsentFormIfRequired(this) {
@@ -55,6 +58,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume(){super.onResume();if(::billing.isInitialized)billing.refresh()}
+    override fun onDestroy(){if(::billing.isInitialized)billing.close();super.onDestroy()}
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun Studio() {
         val prefs = remember { getSharedPreferences("studio",MODE_PRIVATE) }
@@ -120,6 +125,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit){projects=withContext(Dispatchers.IO){ProjectStore.list(this@MainActivity)}}
         fun t(en:String, arabic:String) = if(ar) arabic else en
         var homeGroup by remember { mutableStateOf("home") }
+        val videoSession=remember{VideoSession()}
         var editorGroup by remember { mutableStateOf("adjust") }
         val drawer=rememberDrawerState(DrawerValue.Closed)
         var adjustTool by remember { mutableStateOf("brighten") }
@@ -128,7 +134,7 @@ class MainActivity : ComponentActivity() {
         val editing=current!=null&&editorShown
         val editorTrail=remember{mutableStateListOf<String>()}
         val homeTrail=remember{mutableStateListOf<String>()}
-        val homeSections=listOf("home" to t("Home","الرئيسية"),"documents" to t("Documents","المستندات"),"batch" to t("Batch & collage","التجميع والمعالجة الجماعية"),"projects" to t("Projects & drafts","المشاريع والمسودات"),"ai" to t("Advanced AI","ذكاء اصطناعي متقدم"),"settings" to t("Settings","الإعدادات"))
+        val homeSections=listOf("home" to t("Home","الرئيسية"),"video" to t("Video Studio","استوديو الفيديو"),"premium" to t("Premium","الاشتراك المميز"),"documents" to t("Documents","المستندات"),"batch" to t("Batch & collage","التجميع والمعالجة الجماعية"),"projects" to t("Projects & drafts","المشاريع والمسودات"),"ai" to t("Advanced AI","ذكاء اصطناعي متقدم"),"settings" to t("Settings","الإعدادات"))
         val editorSections=listOf("adjust" to t("Adjust","التحسين"),"crop" to t("Crop & rotate","القص والتدوير"),"background" to t("Background","الخلفية"),"retouch" to t("Retouch","إصلاح البقع"),"resize" to t("Resize","المقاسات"),"design" to t("Design & layers","التصميم والطبقات"),"ocr" to t("Extract text","استخراج النص"),"ai" to t("Advanced AI","ذكاء اصطناعي متقدم"),"export" to t("Save & export","الحفظ والتصدير"))
         val adjustmentTools=listOf("brighten" to t("Brighten","تفتيح"),"darken" to t("Darken","تعتيم"),"enhance" to t("Auto enhance","تحسين تلقائي"),"contrast" to t("Contrast","تباين"),"softContrast" to t("Soft contrast","تقليل التباين"),"saturate" to t("Saturation","تشبع"),"desaturate" to t("Desaturate","تقليل التشبع"),"sharpen" to t("Sharpen","حدة"),"smooth" to t("Denoise","تقليل التشويش"),"sepia" to t("Sepia","قديم"),"warm" to t("Warm","دافئ"),"cool" to t("Cool","بارد"),"vignette" to t("Vignette","تظليل الحواف"))
         var adjustmentPreview by remember(current,adjustTool,editorGroup){mutableStateOf<Bitmap?>(null)}
@@ -557,8 +563,18 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }else{
                                     when(homeGroup){
+                                        "video"->{VideoStudio(this@MainActivity,videoSession,ar,billing.premium,busy,{busy=it},{chooseGroup("premium")})}
+                                        "premium"->{PremiumScreen(billing,ar)}
                                         "home"->{                                    Text(t("Your creative studio","استوديو الإبداع"),style=MaterialTheme.typography.headlineMedium)
-                                    Text(t("Choose a photo to start editing.","اختر صورة لبدء التعديل."))
+                                    Text(t("Choose a photo or create a video.","اختر صورة أو أنشئ فيديو."))
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                        Card(onClick={chooseGroup("video")},modifier=Modifier.weight(1f),enabled=!busy,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.secondaryContainer)){
+                                            Column(Modifier.padding(14.dp)){Text("▶",style=MaterialTheme.typography.headlineMedium);Text(t("Video Studio","استوديو الفيديو"),style=MaterialTheme.typography.titleMedium);Text(t("Create • Edit","إنشاء • تعديل"),style=MaterialTheme.typography.bodySmall)}
+                                        }
+                                        Card(onClick={chooseGroup("premium")},modifier=Modifier.weight(1f),enabled=!busy,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.tertiaryContainer)){
+                                            Column(Modifier.padding(14.dp)){Text("✦",style=MaterialTheme.typography.headlineMedium);Text(if(billing.premium)"PRO ACTIVE" else "Premium",style=MaterialTheme.typography.titleMedium);Text(t("More tools","أدوات إضافية"),style=MaterialTheme.typography.bodySmall)}
+                                        }
+                                    }
                                     if(current!=null)Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.secondaryContainer)){
                                         Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                             current?.let{Image(it.asImageBitmap(),null,Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),contentScale=ContentScale.Crop)}
@@ -629,7 +645,7 @@ class MainActivity : ComponentActivity() {
                                     Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=ar,onCheckedChange={ar=it;prefs.edit().putBoolean("arabic",it).apply()});Text(t("Arabic interface","واجهة عربية"))}
                                     Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=dark,onCheckedChange={dark=it;prefs.edit().putBoolean("dark",it).apply()});Text(t("Dark theme","الوضع الداكن"))}
                                     StudioSecondary(onClick={aiSettings=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("AI server","خادم الذكاء الاصطناعي"))}
-                                                                        if(BuildConfig.DEBUG&&adsReady){
+                                                                        if(BuildConfig.DEBUG&&adsReady&&!billing.premium){
                                         Text(t("Optional test rewards: ","مكافآت تجريبية اختيارية: ")+testRewards)
                                         StudioSecondary(onClick={testAds.reward({testRewards++},{message=t("Test ad not available","الإعلان التجريبي غير متاح")})},enabled=!busy){Text(t("Watch test ad for one demo credit","شاهد إعلاناً تجريبياً للحصول على رصيد تجريبي"))}
                                     }
@@ -650,8 +666,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 if(!configured)Text(t("Advanced tools disabled until a compatible server and token are configured.","الأدوات المتقدمة معطلة لحين إعداد خادم متوافق ومفتاح."))
 }
-                                if(!editing&&sectionKey=="home"&&BuildConfig.DEBUG&&adsReady)TestBanner()
-                                Text("V1.5 • Build 6",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                if(!editing&&sectionKey=="home"&&BuildConfig.ADS_ENABLED&&adsReady&&!billing.premium)TestBanner()
+                                Text("V1.6 • Build 7",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if(batchProgress.isNotEmpty())Text(batchProgress)
                             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -682,7 +698,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun TestBanner(){
-        val ad=remember{AdView(this).apply{setAdSize(AdSize.BANNER);adUnitId="ca-app-pub-3940256099942544/6300978111";loadAd(AdRequest.Builder().build())}}
+        val ad=remember{AdView(this).apply{setAdSize(AdSize.BANNER);adUnitId=BuildConfig.BANNER_ID;loadAd(AdRequest.Builder().build())}}
         DisposableEffect(ad){onDispose{ad.destroy()}}
         AndroidView(factory={ad},modifier=Modifier.fillMaxWidth().height(50.dp))
     }

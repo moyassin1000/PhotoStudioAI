@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val testAppId = "ca-app-pub-3940256099942544~3347511713"
+val appId = providers.environmentVariable("PSAI_ADMOB_APP_ID").orElse("").get()
+val banner = providers.environmentVariable("PSAI_ADMOB_BANNER").orElse("").get()
+val interstitial = providers.environmentVariable("PSAI_ADMOB_INTERSTITIAL").orElse("").get()
+val rewarded = providers.environmentVariable("PSAI_ADMOB_REWARDED").orElse("").get()
+val adsConfigured = appId.matches(Regex("ca-app-pub-[0-9]+~[0-9]+")) && listOf(banner,interstitial,rewarded).all { it.matches(Regex("ca-app-pub-[0-9]+/[0-9]+")) && !it.startsWith("ca-app-pub-3940256099942544") } && !appId.startsWith("ca-app-pub-3940256099942544")
 android {
     namespace = "com.photostudioai.editor"
     compileSdk = 36
@@ -10,14 +16,33 @@ android {
         applicationId = "com.photostudioai.editor"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
+    }
+    buildTypes {
+        debug {
+            manifestPlaceholders["admobAppId"] = testAppId
+            buildConfigField("boolean","ADS_ENABLED","true")
+            buildConfigField("String","BANNER_ID","\"ca-app-pub-3940256099942544/6300978111\"")
+            buildConfigField("String","INTERSTITIAL_ID","\"ca-app-pub-3940256099942544/1033173712\"")
+            buildConfigField("String","REWARDED_ID","\"ca-app-pub-3940256099942544/5224354917\"")
+        }
+        release {
+            manifestPlaceholders["admobAppId"] = if(adsConfigured) appId else testAppId
+            buildConfigField("boolean","ADS_ENABLED",adsConfigured.toString())
+            buildConfigField("String","BANNER_ID","\""+(if(adsConfigured)banner else "")+"\"")
+            buildConfigField("String","INTERSTITIAL_ID","\""+(if(adsConfigured)interstitial else "")+"\"")
+            buildConfigField("String","REWARDED_ID","\""+(if(adsConfigured)rewarded else "")+"\"")
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("com.android.billingclient:billing:8.1.0")
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.ui:ui")

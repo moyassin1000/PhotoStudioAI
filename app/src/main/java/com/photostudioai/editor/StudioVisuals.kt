@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 object StudioVisuals {
     fun icon(key:String):String=when(key){
-        "home"->"⌂";"adjust"->"☀";"crop"->"⌗";"background"->"◩";"retouch"->"◇";"resize"->"↔";"design"->"▱";"ocr"->"≡";"ai"->"✦";"export"->"⇩";"documents"->"▤";"batch"->"▦";"projects"->"▣";"settings"->"⚙";else->"·"
+        "home"->"⌂";"video"->"▶";"premium"->"✦";"adjust"->"☀";"crop"->"⌗";"background"->"◩";"retouch"->"◇";"resize"->"↔";"design"->"▱";"ocr"->"≡";"ai"->"✦";"export"->"⇩";"documents"->"▤";"batch"->"▦";"projects"->"▣";"settings"->"⚙";else->"·"
     }
 }
 

@@ -1,4 +1,6 @@
 # Changelog
+## 1.6 Build 7
+Video Studio, subscription UI, configurable release AdMob, ad-free premium and home cards. CI pending.
 ## 1.5 Build 6
 Shared primary/secondary/text button styles, contextual icons, equal-width controls, navigation back stack, pending adjustment preservation and safe return-home draft save, resume active session, navigation tests. CI pending.
 ## 1.4 Build 5

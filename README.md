@@ -1,3 +1,6 @@
+# Photo Studio AI — V1.6 Build 7
+Build 6 CI passed. Build 7 adds local video tools, subscription integration and configurable AdMob. Debug uses test ads; release ads disabled without valid IDs. No products created, no real ads or purchases activated. Client-side Play entitlement requires server validation before production. Build/device validation pending.
+
 # Photo Studio AI — V1.5 Build 6
 Build 5 CI succeeded. Build 6 unifies button styling, adds navigation history, automatically commits pending intensity before leaving an adjustment, saves a recovery draft before returning home, and retains the active editing session in memory. Back during processing is intercepted. Navigation and draft device verification pending. Undo is separate. No paid services.
 
