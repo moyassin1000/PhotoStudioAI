@@ -1,15 +1,6 @@
-# Photo Studio AI
-Android commercial photo editing studio — V1.0 Build 1 (development foundation).
-Public repository during development. No permission to reuse original project code is granted. Third-party components retain their own licenses.
-
-## Implemented in source
-- Animated layered tool cards on entry, guest access, Arabic/English interface.
-- Android photo picker, bounded image decode, local crop/rotation/brightness/grayscale, undo, original comparison.
-- On-device ML Kit selfie segmentation (people only), transparent PNG output.
-- JPEG/PNG export through MediaStore, system sharing, test banner ads in debug only, UMP consent check.
-- No paid API or production ad IDs.
-
-## Pending
-Actual device verification, advanced AI enhancement/inpainting, precise crop and full project persistence, other ad formats, production privacy documentation, 16 KB native library checks, release signing and store readiness.
-Build with JDK 17 and Gradle 8.11.1: gradle :app:assembleDebug :app:bundleRelease.
-Release bundle is unsigned and is not yet publishable. Keep keys and secrets outside Git.
+# Photo Studio AI — V1.1 Build 2
+Commercial Android photo editor. Public during development. No production ad IDs, paid API or signing keys.
+Implemented in source: animated layered entry; English/Arabic; photo picker; undo/one-step redo; portrait and general-subject AI segmentation (Google Play services model may require download); Latin OCR; local exposure/color/contrast, auto levels, sharpening, smoothing, sepia/warm/cool, vignette, fixed crop/rotate/flip, solid backgrounds, manual small-spot retouch, standard resizing up to 4096px, caption, JPEG/PNG/WEBP/PDF export, quality and share, debug test banner + UMP.
+Original source photo is not overwritten. Input decoding is bounded at 2048px; upscaling uses ordinary interpolation, not AI. The manual retouch is not generative inpainting and works best on simple backgrounds.
+Build and device verification pending. Advanced neural super-resolution, generative removal/restoration, Arabic OCR, freeform crop, batch editing, collage, persistent projects, text-to-image, server-side credits/admin, production advertising, licensing verification and signing are not implemented.
+Build JDK17 / Gradle 8.11.1 using gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:bundleRelease. AAB unsigned.
