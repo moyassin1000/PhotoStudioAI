@@ -1,3 +1,6 @@
+# Photo Studio AI — V1.7 Build 8
+Permanent release-signing configuration; pinned certificate verification for APK and AAB. Owner must configure four Actions secrets before signed artifacts are produced. Video Composition import conflict repaired. CI pending. See docs/SIGNING.md.
+
 # Photo Studio AI — V1.6 Build 7
 Build 6 CI passed. Build 7 adds local video tools, subscription integration and configurable AdMob. Debug uses test ads; release ads disabled without valid IDs. No products created, no real ads or purchases activated. Client-side Play entitlement requires server validation before production. Build/device validation pending.
 

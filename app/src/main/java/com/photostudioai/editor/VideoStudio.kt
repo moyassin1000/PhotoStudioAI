@@ -24,6 +24,7 @@ import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.*
 import androidx.media3.transformer.*
+import androidx.media3.transformer.Composition
 import java.io.File
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt

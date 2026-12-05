@@ -11,3 +11,10 @@ server/.env
 server/.venv/
 server/models/
 __pycache__/
+
+*.p12
+*.pfx
+*.pkcs12
+PSAI_*PASSWORD*
+PSAI_KEYSTORE_BASE64*
+signing-private/

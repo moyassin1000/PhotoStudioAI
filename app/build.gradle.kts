@@ -9,15 +9,29 @@ val banner = providers.environmentVariable("PSAI_ADMOB_BANNER").orElse("").get()
 val interstitial = providers.environmentVariable("PSAI_ADMOB_INTERSTITIAL").orElse("").get()
 val rewarded = providers.environmentVariable("PSAI_ADMOB_REWARDED").orElse("").get()
 val adsConfigured = appId.matches(Regex("ca-app-pub-[0-9]+~[0-9]+")) && listOf(banner,interstitial,rewarded).all { it.matches(Regex("ca-app-pub-[0-9]+/[0-9]+")) && !it.startsWith("ca-app-pub-3940256099942544") } && !appId.startsWith("ca-app-pub-3940256099942544")
+val signingPath = System.getenv("PSAI_SIGNING_FILE").orEmpty()
+val signingStorePass = System.getenv("PSAI_STORE_PASSWORD").orEmpty()
+val signingAlias = System.getenv("PSAI_KEY_ALIAS").orEmpty()
+val signingKeyPass = System.getenv("PSAI_KEY_PASSWORD").orEmpty()
+val signingReady = listOf(signingPath, signingStorePass, signingAlias, signingKeyPass).all { it.isNotBlank() }
 android {
+    signingConfigs {
+        if (signingReady) create("stableRelease") {
+            storeFile = file(signingPath)
+            storeType = "PKCS12"
+            storePassword = signingStorePass
+            keyAlias = signingAlias
+            keyPassword = signingKeyPass
+        }
+    }
     namespace = "com.photostudioai.editor"
     compileSdk = 36
     defaultConfig {
         applicationId = "com.photostudioai.editor"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
     buildTypes {
         debug {
@@ -28,6 +42,7 @@ android {
             buildConfigField("String","REWARDED_ID","\"ca-app-pub-3940256099942544/5224354917\"")
         }
         release {
+            if (signingReady) signingConfig = signingConfigs.getByName("stableRelease")
             manifestPlaceholders["admobAppId"] = if(adsConfigured) appId else testAppId
             buildConfigField("boolean","ADS_ENABLED",adsConfigured.toString())
             buildConfigField("String","BANNER_ID","\""+(if(adsConfigured)banner else "")+"\"")

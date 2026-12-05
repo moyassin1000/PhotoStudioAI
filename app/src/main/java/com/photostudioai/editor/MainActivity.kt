@@ -667,7 +667,7 @@ class MainActivity : ComponentActivity() {
                                 if(!configured)Text(t("Advanced tools disabled until a compatible server and token are configured.","الأدوات المتقدمة معطلة لحين إعداد خادم متوافق ومفتاح."))
 }
                                 if(!editing&&sectionKey=="home"&&BuildConfig.ADS_ENABLED&&adsReady&&!billing.premium)TestBanner()
-                                Text("V1.6 • Build 7",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("V1.7 • Build 8",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if(batchProgress.isNotEmpty())Text(batchProgress)
                             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -1,4 +1,6 @@
 # Changelog
+## 1.7 Build 8
+Fix video Composition import conflict, configure stable PKCS12 release signing, verify expected signing certificate on APK and AAB, withhold distributable artifacts until secrets installed. CI pending.
 ## 1.6 Build 7
 Video Studio, subscription UI, configurable release AdMob, ad-free premium and home cards. CI pending.
 ## 1.5 Build 6
