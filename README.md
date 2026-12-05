@@ -1,3 +1,6 @@
+# Photo Studio AI — V1.5 Build 6
+Build 5 CI succeeded. Build 6 unifies button styling, adds navigation history, automatically commits pending intensity before leaving an adjustment, saves a recovery draft before returning home, and retains the active editing session in memory. Back during processing is intercepted. Navigation and draft device verification pending. Undo is separate. No paid services.
+
 # Photo Studio AI — V1.4 Build 5
 Build 4 CI verified. Build 5 redesigns navigation, keeps photo visible, groups existing tools and adds live 0–100% adjustment preview with full working-image apply. Advanced AI still requires configured self-hosted backend. Device and Build 5 CI verification pending.
 

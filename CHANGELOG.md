@@ -1,4 +1,6 @@
 # Changelog
+## 1.5 Build 6
+Shared primary/secondary/text button styles, contextual icons, equal-width controls, navigation back stack, pending adjustment preservation and safe return-home draft save, resume active session, navigation tests. CI pending.
 ## 1.4 Build 5
 Reorganized home and editor into navigation drawer, contextual scrolling tool tabs, persistent photo preview, dropdown adjustment selection, 0–100% strength with one-percent controls and live reduced-size preview, explicit full-resolution apply and reset. No new paid services. CI pending.
 ## 1.3 Build 4
