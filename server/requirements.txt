@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pillow
+torch
+transformers
+diffusers
+accelerate
+safetensors
+pytesseract

@@ -1,4 +1,6 @@
 # Changelog
+## 1.2 Build 3
+Project snapshots, collage, batch operations, test interstitial/rewarded, optional self-hosted inference gateway and admin status API. SDK path fix. Not yet verified by build or device testing.
 ## 1.1 Build 2
 Expanded local editing, general-subject AI segmentation, Latin OCR, local auto-enhance/retouch, filters, resizing, text, redo, WEBP/PDF, unit tests. Removed obsolete SDK tools setup step from CI. Pending build/device verification.
 ## 1.0 build 1 — development foundation

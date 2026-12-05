@@ -1,4 +1,4 @@
 # Feature status
-Source implemented (pending compilation/device tests): see README.
-Planned, not exposed as working: model-based super-resolution; neural inpainting; old-photo restoration and colorization; generative edits and image creation; Arabic OCR; full editor layers and masks; templates, collage, batch tools, persistent projects, camera, multi-page scanning; commercial AdMob formats beyond test banner; remote configuration/admin; optional credits and subscriptions.
-No paid service shall be enabled without owner authorization. Audit third-party terms and model licenses before commercial distribution.
+Implemented in source, pending build/device validation: offline tools from 1.1; collage, batch, local project snapshots, test interstitial/rewarded.
+Conditional prototype: neural superresolution, AI inpainting, generative restoration/colorization, prompt editing, image generation and Arabic OCR through self-hosted gateway. No deployed server/model weights; disabled until configured. Admin status endpoint only, no full dashboard. No production advertising, model license audit, signed release, server-side rewards, moderation or commercial readiness.
+Remaining broader prompt: full layer/mask editor, freeform crop, camera/scanner, multi-page PDF, templates, full project history, advanced portrait effects, remote config/admin dashboard, commercial safety and privacy review.

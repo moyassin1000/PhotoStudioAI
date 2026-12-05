@@ -6,3 +6,8 @@ local.properties
 *.jks
 *.keystore
 .env
+
+server/.env
+server/.venv/
+server/models/
+__pycache__/

@@ -37,14 +37,16 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var adsReady by mutableStateOf(false)
+    private lateinit var testAds: TestAds
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        testAds=TestAds(this)
         setContent { Studio() }
         if (BuildConfig.DEBUG) {
             val info = UserMessagingPlatform.getConsentInformation(this)
             info.requestConsentInfoUpdate(this,ConsentRequestParameters.Builder().build(),{
                 UserMessagingPlatform.loadAndShowConsentFormIfRequired(this) {
-                    if(info.canRequestAds()) MobileAds.initialize(this) { runOnUiThread { adsReady=true } }
+                    if(info.canRequestAds()) MobileAds.initialize(this) { runOnUiThread { adsReady=true;testAds.load() } }
                 }
             },{})
         }
@@ -73,6 +75,21 @@ class MainActivity : ComponentActivity() {
         var saturation by remember { mutableFloatStateOf(1f) }
         var quality by remember { mutableFloatStateOf(90f) }
         val scope = rememberCoroutineScope()
+        var projects by remember { mutableStateOf(emptyList<ProjectStore.Entry>()) }
+        var projectName by remember { mutableStateOf("") }
+        var deleteProject by remember { mutableStateOf<ProjectStore.Entry?>(null) }
+        var batchMode by remember { mutableStateOf("collage") }
+        var batchProgress by remember { mutableStateOf("") }
+        var sessionExports by remember { mutableIntStateOf(0) }
+        var testRewards by remember { mutableIntStateOf(0) }
+        var aiSettings by remember { mutableStateOf(false) }
+        var endpoint by remember { mutableStateOf(prefs.getString("ai_endpoint","")?:"") }
+        var token by remember { mutableStateOf("") }
+        var aiPrompt by remember { mutableStateOf("") }
+        var pendingTask by remember { mutableStateOf<String?>(null) }
+        var mark by remember { mutableStateOf(false) }
+        var target by remember { mutableStateOf<Offset?>(null) }
+        LaunchedEffect(Unit){projects=withContext(Dispatchers.IO){ProjectStore.list(this@MainActivity)}}
         fun t(en:String, arabic:String) = if(ar) arabic else en
         fun apply(operation: suspend (Bitmap)->Bitmap) {
             val input = current ?: return
@@ -82,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     val result=withContext(Dispatchers.Default){ operation(input) }
                     if(history.size>=3) history.removeAt(0)
-                    history.add(input); current=result; saved=null; redo=null; ocr=null
+                    history.add(input); current=result; saved=null; redo=null; ocr=null; target=null
                 } catch(e: kotlinx.coroutines.CancellationException){ throw e }
                 catch(e:Exception){ message=t("Processing failed. Try another photo.","فشلت المعالجة، جرب صورة أخرى.") }
                 finally { busy=false }
@@ -94,16 +111,82 @@ class MainActivity : ComponentActivity() {
                 scope.launch {
                     try {
                         val b=withContext(Dispatchers.IO){ImageEngine.decode(this@MainActivity,uri)}
-                        original=b;current=b;history.clear();saved=null;compare=false;redo=null;ocr=null;retouch=false
+                        original=b;current=b;history.clear();saved=null;compare=false;redo=null;ocr=null;retouch=false;target=null;mark=false
                     } catch(e:kotlinx.coroutines.CancellationException){throw e}
                     catch(e:Exception){message=t("Unable to open image.","تعذر فتح الصورة.")}
                     finally{busy=false}
                 }
             }
         }
+        val multi=rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(9)){uris->
+            if(uris.isNotEmpty()&&!busy){
+                val mode=batchMode
+                busy=true;message=""
+                scope.launch{
+                    try{
+                        if(mode=="collage"){
+                            val b=withContext(Dispatchers.IO){ProjectStore.collage(this@MainActivity,uris)}
+                            original=b;current=b;history.clear();redo=null;saved=null;compare=false;target=null
+                        }else{
+                            var ok=0
+                            for((index,uri) in uris.withIndex()){
+                                batchProgress=(index+1).toString()+"/"+uris.size
+                                try{
+                                    withContext(Dispatchers.IO){
+                                        val src=ImageEngine.decode(this@MainActivity,uri)
+                                        val out=when(mode){
+                                            "enhance"->AdvancedEngine.enhance(src)
+                                            "cutout"->ImageEngine.cutout(src)
+                                            "resize"->AdvancedEngine.resize(src,1080)
+                                            else->src
+                                        }
+                                        AdvancedEngine.export(this@MainActivity,out,if(mode=="cutout")"PNG" else "JPEG",80)
+                                    }
+                                    ok++
+                                }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){}
+                            }
+                            message=t("Batch saved: ","تم حفظ الدفعة: ")+ok+"/"+uris.size
+                        }
+                    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(e:Exception){message=t("Choose at least two valid photos for collage.","اختر صورتين صالحتين على الأقل للتجميع.")}
+                    finally{busy=false;batchProgress=""}
+                }
+            }
+        }
         MaterialTheme(colorScheme=if(dark) darkColorScheme(primary=Color(0xFFB4A2FF),secondary=Color(0xFF69E2D3),background=Color(0xFF131124),surface=Color(0xFF211E35)) else lightColorScheme(primary=Color(0xFF6244C3))) {
             CompositionLocalProvider(LocalLayoutDirection provides if(ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 Surface(Modifier.fillMaxSize()) {
+                    if(aiSettings) AlertDialog(onDismissRequest={aiSettings=false},title={Text(t("Optional AI server","خادم AI اختياري"))},text={
+                        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(t("Use your own HTTPS server. Photos are sent only after confirmation. No server is included or enabled by default.","استخدم خادم HTTPS خاصاً بك. لا تُرسل الصور إلا بعد الموافقة. لا يوجد خادم مفعّل افتراضياً."))
+                            OutlinedTextField(value=endpoint,onValueChange={endpoint=it},label={Text("HTTPS URL")},singleLine=true)
+                            OutlinedTextField(value=token,onValueChange={token=it},label={Text("Access token")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+                        }
+                    },confirmButton={TextButton(onClick={prefs.edit().putString("ai_endpoint",endpoint).apply();aiSettings=false}){Text(t("Save","حفظ"))}})
+                    pendingTask?.let{task->
+                        AlertDialog(onDismissRequest={pendingTask=null},title={Text(t("Send to your AI server?","إرسال إلى خادم AI الخاص بك؟"))},text={Text(t("This operation sends the selected photo (if needed), prompt and selection to your configured server. Generated results may change details.","ستُرسل الصورة عند الحاجة والأمر والتحديد للخادم الذي اخترته. قد تتغير التفاصيل في النتائج التوليدية."))},confirmButton={TextButton(onClick={
+                            pendingTask=null
+                            val src=if(task=="generate")null else current
+                            val point=target?:Offset(.5f,.5f)
+                            val host=endpoint;val key=token;val prompt=aiPrompt;val r=brush
+                            busy=true;message=""
+                            scope.launch{
+                                try{
+                                    val result=withContext(Dispatchers.IO){AiGateway.request(host,key,task,src,prompt,point.x,point.y,r)}
+                                    result.image?.let{b->
+                                        current?.let{old->if(history.size>=3)history.removeAt(0);history.add(old)}
+                                        if(original==null||task=="generate"){original=b;history.clear()}
+                                        current=b;saved=null;redo=null;compare=false;target=null;mark=false
+                                    }
+                                    ocr=result.text
+                                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                                catch(e:Exception){message=t("AI server unavailable or model not configured.","خادم AI غير متاح أو النموذج غير مُعد.")}
+                                finally{busy=false}
+                            }
+                        }){Text(t("Send","إرسال"))}},dismissButton={TextButton(onClick={pendingTask=null}){Text(t("Cancel","إلغاء"))}})
+                    }
+                    deleteProject?.let{entry->AlertDialog(onDismissRequest={deleteProject=null},title={Text(t("Delete saved project?","حذف المشروع المحفوظ؟"))},text={Text(entry.name)},confirmButton={TextButton(onClick={deleteProject=null;scope.launch{withContext(Dispatchers.IO){ProjectStore.delete(this@MainActivity,entry.id)};projects=withContext(Dispatchers.IO){ProjectStore.list(this@MainActivity)}}}){Text(t("Delete","حذف"))}},dismissButton={TextButton(onClick={deleteProject=null}){Text(t("Cancel","إلغاء"))}})}
+
                     if(intro) {
                         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                             IntroCards()
@@ -118,6 +201,7 @@ class MainActivity : ComponentActivity() {
                                 Text("Photo Studio AI",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f))
                                 TextButton(onClick={ar=!ar;prefs.edit().putBoolean("arabic",ar).apply()}){Text(if(ar)"EN" else "عربي")}
                                 TextButton(onClick={dark=!dark;prefs.edit().putBoolean("dark",dark).apply()}){Text(if(dark)"☀" else "☾")}
+                                TextButton(onClick={aiSettings=true}){Text("AI")}
                             }
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 if(current==null){
@@ -129,6 +213,26 @@ class MainActivity : ComponentActivity() {
                                         Text("⌗  "+t("Crop & rotate","قص وتدوير"))
                                         Text("⇩  "+t("Export & share","حفظ ومشاركة"))
                                     }}
+                                    Text(t("Create & batch","التجميع والمعالجة الجماعية"),style=MaterialTheme.typography.titleLarge)
+                                    for((mode,label) in listOf("collage" to t("Collage (2–9 photos)","تجميع 2–9 صور"),"enhance" to t("Batch enhance","تحسين جماعي"),"cutout" to t("Batch portrait cutout","عزل أشخاص جماعي"),"resize" to t("Batch resize 1080","تغيير المقاسات جماعياً"),"compress" to t("Batch compress JPEG","ضغط الصور جماعياً"))){
+                                        OutlinedButton(onClick={batchMode=mode;multi.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(label)}
+                                    }
+                                    Text(t("Saved projects","المشاريع المحفوظة"),style=MaterialTheme.typography.titleLarge)
+                                    if(projects.isEmpty())Text(t("No saved projects","لا توجد مشاريع محفوظة"))
+                                    for(entry in projects){
+                                        Row(verticalAlignment=Alignment.CenterVertically){
+                                            Text(entry.name,modifier=Modifier.weight(1f))
+                                            TextButton(enabled=!busy,onClick={busy=true;scope.launch{
+                                                try{val pair=withContext(Dispatchers.IO){ProjectStore.open(this@MainActivity,entry.id)};original=pair.first;current=pair.second;history.clear();redo=null;saved=null;compare=false;target=null}
+                                                catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Cannot open project","تعذر فتح المشروع")}finally{busy=false}
+                                            }}){Text(t("Open","فتح"))}
+                                            TextButton(onClick={deleteProject=entry},enabled=!busy){Text(t("Delete","حذف"))}
+                                        }
+                                    }
+                                    if(BuildConfig.DEBUG&&adsReady){
+                                        Text(t("Optional test rewards: ","مكافآت تجريبية اختيارية: ")+testRewards)
+                                        OutlinedButton(onClick={testAds.reward({testRewards++},{message=t("Test ad not available","الإعلان التجريبي غير متاح")})},enabled=!busy){Text(t("Watch test ad for one demo credit","شاهد إعلاناً تجريبياً للحصول على رصيد تجريبي"))}
+                                    }
                                 } else {
                                     val preview=if(compare) original else current
                                     preview?.let { photo ->
@@ -136,15 +240,16 @@ class MainActivity : ComponentActivity() {
                                             val ratio=photo.width.toFloat()/photo.height
                                             val imageWidth=minOf(maxWidth,340.dp*ratio)
                                             Image(photo.asImageBitmap(),t("Image preview","معاينة الصورة"),Modifier.width(imageWidth).aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(Color(0xFF555555))
-                                                .pointerInput(retouch,busy,compare,brush,photo){
-                                                    if(retouch && !busy && !compare)detectTapGestures{ point->
+                                                .pointerInput(retouch,mark,busy,compare,brush,photo){
+                                                    if((retouch||mark) && !busy && !compare)detectTapGestures{ point->
                                                         val x=point.x/size.width
                                                         val y=point.y/size.height
-                                                        apply{AdvancedEngine.retouch(it,x,y,brush)}
+                                                        if(mark){target=Offset(x,y)}else apply{AdvancedEngine.retouch(it,x,y,brush)}
                                                     }
                                                 },contentScale=ContentScale.FillBounds)
                                         }
                                     }
+                                    if(target!=null)Text(t("Removal center selected","تم تحديد مركز الإزالة"))
                                     Text(t("Working image","الصورة الحالية")+"  "+current?.width+" × "+current?.height)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         OutlinedButton(onClick={compare=!compare},enabled=!busy){Text(t("Before / after","قبل / بعد"))}
@@ -200,7 +305,7 @@ class MainActivity : ComponentActivity() {
                                         OutlinedButton(onClick={apply{AdvancedEngine.background(it,0xFFB4A2FF.toInt())}},enabled=!busy){Text(t("Purple","بنفسجي"))}
                                     }
                                     Text(t("Local spot retouch (not AI)","إصلاح بقع محلي (بدون AI)"),style=MaterialTheme.typography.titleLarge)
-                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=retouch,onCheckedChange={retouch=it;compare=false},enabled=!busy);Text(t("Tap the image to retouch a small spot","اضغط على الصورة لإصلاح منطقة صغيرة"))}
+                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=retouch,onCheckedChange={retouch=it;mark=false;compare=false},enabled=!busy);Text(t("Tap the image to retouch a small spot","اضغط على الصورة لإصلاح منطقة صغيرة"))}
                                     if(retouch){Slider(value=brush,onValueChange={brush=it},valueRange=0.015f..0.18f,enabled=!busy)}
                                     Text(t("Resize (standard interpolation)","تغيير المقاس (تكبير تقليدي)"),style=MaterialTheme.typography.titleMedium)
                                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -234,7 +339,7 @@ class MainActivity : ComponentActivity() {
                                         val b=current?:return@Button
                                         busy=true;message=""
                                         scope.launch{
-                                            try{saved=withContext(Dispatchers.IO){AdvancedEngine.export(this@MainActivity,b,format,quality.toInt())};message=t("Saved successfully","تم الحفظ بنجاح")}
+                                            try{saved=withContext(Dispatchers.IO){AdvancedEngine.export(this@MainActivity,b,format,quality.toInt())};message=t("Saved successfully","تم الحفظ بنجاح");sessionExports++}
                                             catch(e:kotlinx.coroutines.CancellationException){throw e}
                                             catch(e:Exception){message=t("Save failed.","فشل الحفظ.")}
                                             finally{busy=false}
@@ -244,12 +349,34 @@ class MainActivity : ComponentActivity() {
                                         val send=Intent(Intent.ACTION_SEND).apply{type=contentResolver.getType(uri)?:"image/*";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
                                         startActivity(Intent.createChooser(send,null))
                                     },enabled=!busy){Text(t("Share","مشاركة"))} }
+                                    OutlinedTextField(value=projectName,onValueChange={projectName=it.take(80)},label={Text(t("Project name","اسم المشروع"))},singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth())
+                                    OutlinedButton(onClick={
+                                        val o=original?:return@OutlinedButton;val e=current?:return@OutlinedButton;val name=projectName
+                                        busy=true;scope.launch{
+                                            try{withContext(Dispatchers.IO){ProjectStore.save(this@MainActivity,name,o,e)};projects=withContext(Dispatchers.IO){ProjectStore.list(this@MainActivity)};message=t("Project saved","تم حفظ المشروع")}
+                                            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Project save failed","فشل حفظ المشروع")}finally{busy=false}
+                                        }
+                                    },enabled=!busy){Text(t("Save editable project","حفظ مشروع قابل للاستكمال"))}
+                                    OutlinedButton(onClick={current=null;original=null;history.clear();saved=null;redo=null;ocr=null;target=null;compare=false;mark=false;retouch=false;if(adsReady&&sessionExports>=3){testAds.transition();sessionExports=0}},enabled=!busy){Text(t("Close editor / home","إغلاق المحرر / الرئيسية"))}
                                 }
+                                Text(t("Advanced AI (optional self-hosted server)","ذكاء اصطناعي متقدم (خادم ذاتي اختياري)"),style=MaterialTheme.typography.titleLarge)
+                                OutlinedButton(onClick={aiSettings=true},enabled=!busy){Text(t("Configure AI server","إعداد خادم AI"))}
+                                OutlinedTextField(value=aiPrompt,onValueChange={aiPrompt=it.take(500)},label={Text(t("AI prompt","الأمر النصي"))},enabled=!busy,modifier=Modifier.fillMaxWidth())
+                                val configured=endpoint.startsWith("https://")&&token.isNotBlank()
+                                if(current!=null){
+                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=mark,onCheckedChange={mark=it;retouch=false;compare=false},enabled=!busy);Text(t("Select removal center in preview","حدد مركز العنصر بالضغط على المعاينة"))}
+                                    if(mark)Slider(value=brush,onValueChange={brush=it},valueRange=0.015f..0.18f,enabled=!busy)
+                                }
+                                for((task,label) in listOf("upscale" to t("Neural upscale","تكبير عصبي AI"),"remove" to t("AI inpainting (selected circle)","إزالة AI للمنطقة الدائرية"),"restore" to t("Generative restoration","ترميم توليدي"),"colorize" to t("Generative colorization","تلوين توليدي"),"edit" to t("Prompt editing","تعديل بالأوامر"),"arabic_ocr" to t("Arabic OCR","استخراج النص العربي"),"generate" to t("Text to image","توليد صورة من نص"))){
+                                    OutlinedButton(onClick={pendingTask=task},enabled=!busy&&configured&&(task=="generate"||current!=null)&&(task!="remove"||target!=null)&&(task !in listOf("generate","edit")||aiPrompt.isNotBlank()),modifier=Modifier.fillMaxWidth()){Text(label)}
+                                }
+                                if(!configured)Text(t("Advanced tools disabled until a compatible server and token are configured.","الأدوات المتقدمة معطلة لحين إعداد خادم متوافق ومفتاح."))
+                                if(batchProgress.isNotEmpty())Text(batchProgress)
                                 Button(onClick={picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Choose photo","اختيار صورة"))}
                                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                                 if(message.isNotEmpty()) Text(message)
                                 if(BuildConfig.DEBUG && current==null && adsReady) TestBanner()
-                                Text("V1.1 • Build 2",style=MaterialTheme.typography.labelSmall)
+                                Text("V1.2 • Build 3",style=MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
