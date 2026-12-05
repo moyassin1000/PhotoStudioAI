@@ -12,6 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun Studio() {
         val prefs = remember { getSharedPreferences("studio",MODE_PRIVATE) }
         var ar by remember { mutableStateOf(prefs.getBoolean("arabic",false)) }
@@ -70,9 +74,6 @@ class MainActivity : ComponentActivity() {
         var brush by remember { mutableFloatStateOf(.04f) }
         var tx by remember { mutableStateOf("") }
         var ocr by remember { mutableStateOf<String?>(null) }
-        var brightness by remember { mutableFloatStateOf(0f) }
-        var contrast by remember { mutableFloatStateOf(1f) }
-        var saturation by remember { mutableFloatStateOf(1f) }
         var quality by remember { mutableFloatStateOf(90f) }
         val scope = rememberCoroutineScope()
         var projects by remember { mutableStateOf(emptyList<ProjectStore.Entry>()) }
@@ -118,6 +119,37 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit){projects=withContext(Dispatchers.IO){ProjectStore.list(this@MainActivity)}}
         fun t(en:String, arabic:String) = if(ar) arabic else en
+        var homeGroup by remember { mutableStateOf("home") }
+        var editorGroup by remember { mutableStateOf("adjust") }
+        val drawer=rememberDrawerState(DrawerValue.Closed)
+        var adjustTool by remember { mutableStateOf("brighten") }
+        var strength by remember { mutableIntStateOf(0) }
+        val editing=current!=null
+        val homeSections=listOf("home" to t("Home","الرئيسية"),"documents" to t("Documents","المستندات"),"batch" to t("Batch & collage","التجميع والمعالجة الجماعية"),"projects" to t("Projects & drafts","المشاريع والمسودات"),"ai" to t("Advanced AI","ذكاء اصطناعي متقدم"),"settings" to t("Settings","الإعدادات"))
+        val editorSections=listOf("adjust" to t("Adjust","التحسين"),"crop" to t("Crop & rotate","القص والتدوير"),"background" to t("Background","الخلفية"),"retouch" to t("Retouch","إصلاح البقع"),"resize" to t("Resize","المقاسات"),"design" to t("Design & layers","التصميم والطبقات"),"ocr" to t("Extract text","استخراج النص"),"ai" to t("Advanced AI","ذكاء اصطناعي متقدم"),"export" to t("Save & export","الحفظ والتصدير"))
+        val adjustmentTools=listOf("brighten" to t("Brighten","تفتيح"),"darken" to t("Darken","تعتيم"),"enhance" to t("Auto enhance","تحسين تلقائي"),"contrast" to t("Contrast","تباين"),"softContrast" to t("Soft contrast","تقليل التباين"),"saturate" to t("Saturation","تشبع"),"desaturate" to t("Desaturate","تقليل التشبع"),"sharpen" to t("Sharpen","حدة"),"smooth" to t("Denoise","تقليل التشويش"),"sepia" to t("Sepia","قديم"),"warm" to t("Warm","دافئ"),"cool" to t("Cool","بارد"),"vignette" to t("Vignette","تظليل الحواف"))
+        var adjustmentPreview by remember(current,adjustTool,editorGroup){mutableStateOf<Bitmap?>(null)}
+        var previewFailed by remember(current,adjustTool,strength){mutableStateOf(false)}
+        val thumb=remember(current){current?.let{b->if(maxOf(b.width,b.height)<=480)b else AdvancedEngine.resize(b,480)}}
+        var confirmClose by remember { mutableStateOf(false) }
+        fun chooseGroup(key:String){
+            if(editing){editorGroup=key;strength=0;compare=false;retouch=false;mark=false;target=null}
+            else homeGroup=key
+        }
+        fun closeEditor(){
+            current=null;original=null;history.clear();saved=null;redo=null;ocr=null;target=null;compare=false;mark=false;retouch=false;layer=null;palette=emptyList();strength=0;homeGroup="home"
+            if(adsReady&&sessionExports>=3){testAds.transition();sessionExports=0}
+        }
+        LaunchedEffect(editing){if(editing){editorGroup="adjust";strength=0;compare=false}}
+        LaunchedEffect(thumb,adjustTool,strength,editorGroup,busy){
+            if(thumb==null||editorGroup!="adjust"||strength==0||busy){adjustmentPreview=null;return@LaunchedEffect}
+            val b=thumb;val tool=adjustTool;val value=strength
+            delay(45)
+            try{adjustmentPreview=withContext(Dispatchers.Default){AdjustmentEngine.apply(b,tool,value)}}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){adjustmentPreview=null;previewFailed=true}
+        }
+        BackHandler(enabled=!intro&&editing&&!busy&&!drawer.isOpen){confirmClose=true}
+
         fun apply(operation: suspend (Bitmap)->Bitmap) {
             val input = current ?: return
             if(busy) return
@@ -192,6 +224,7 @@ class MainActivity : ComponentActivity() {
         MaterialTheme(colorScheme=if(dark) darkColorScheme(primary=Color(0xFFB4A2FF),secondary=Color(0xFF69E2D3),background=Color(0xFF131124),surface=Color(0xFF211E35)) else lightColorScheme(primary=Color(0xFF6244C3))) {
             CompositionLocalProvider(LocalLayoutDirection provides if(ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 Surface(Modifier.fillMaxSize()) {
+                    if(confirmClose)AlertDialog(onDismissRequest={confirmClose=false},title={Text(t("Return to home?","العودة للرئيسية؟"))},text={Text(t("Unapplied adjustment will be discarded. Save a project to keep your work.","سيتم تجاهل التعديل غير المطبق. احفظ مشروعاً للاحتفاظ بعملك."))},confirmButton={TextButton(onClick={confirmClose=false;closeEditor()}){Text(t("Return","رجوع"))}},dismissButton={TextButton(onClick={confirmClose=false}){Text(t("Cancel","إلغاء"))}})
                     if(discard)AlertDialog(onDismissRequest={discard=false},title={Text(t("Delete recovery draft?","حذف مسودة الاسترداد؟"))},confirmButton={TextButton(onClick={discard=false;scope.launch{withContext(Dispatchers.IO){DraftStore.clear(this@MainActivity)};draftExists=false}}){Text(t("Delete","حذف"))}},dismissButton={TextButton(onClick={discard=false}){Text(t("Cancel","إلغاء"))}})
                     if(customCrop)AlertDialog(onDismissRequest={customCrop=false},title={Text(t("Custom crop margins","قص بهوامش مخصصة"))},text={Column(Modifier.verticalScroll(rememberScrollState())){
                         for((i,label) in listOf(t("Left","يسار"),t("Top","أعلى"),t("Right","يمين"),t("Bottom","أسفل")).withIndex()){
@@ -240,77 +273,50 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick={ar=!ar;prefs.edit().putBoolean("arabic",ar).apply()}){Text(if(ar)"English" else "العربية")}
                         }
                     } else {
-                        Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
-                            Row(verticalAlignment=Alignment.CenterVertically){
-                                Text("Photo Studio AI",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f))
-                                TextButton(onClick={ar=!ar;prefs.edit().putBoolean("arabic",ar).apply()}){Text(if(ar)"EN" else "عربي")}
-                                TextButton(onClick={dark=!dark;prefs.edit().putBoolean("dark",dark).apply()}){Text(if(dark)"☀" else "☾")}
-                                TextButton(onClick={aiSettings=true}){Text("AI")}
+                        ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=!busy,drawerContent={
+                            ModalDrawerSheet(Modifier.widthIn(max=320.dp)){
+                                Column(Modifier.fillMaxWidth().systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                    Text("Photo Studio AI",style=MaterialTheme.typography.headlineSmall)
+                                    Text(t("Studio menu","قائمة الاستوديو"),style=MaterialTheme.typography.labelMedium)
+                                    HorizontalDivider(Modifier.padding(vertical=8.dp))
+                                    var expanded by remember { mutableStateOf(true) }
+                                    TextButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()){Text(if(editing)t("Editing tools","أدوات التعديل")else t("Studio sections","أقسام الاستوديو"),Modifier.weight(1f));Text(if(expanded)"▴" else "▾")}
+                                    if(expanded){
+                                        for((key,label) in (if(editing)editorSections else homeSections)){
+                                            NavigationDrawerItem(label={Text(label)},selected=(if(editing)editorGroup else homeGroup)==key,onClick={if(!busy){chooseGroup(key);scope.launch{drawer.close()}}})
+                                        }
+                                    }
+                                    HorizontalDivider(Modifier.padding(vertical=8.dp))
+                                    if(editing)TextButton(onClick={scope.launch{drawer.close()};confirmClose=true},enabled=!busy){Text(t("Return home","العودة للرئيسية"))}
+                                    TextButton(onClick={ar=!ar;prefs.edit().putBoolean("arabic",ar).apply()},enabled=!busy){Text(if(ar)"English" else "العربية")}
+                                    TextButton(onClick={dark=!dark;prefs.edit().putBoolean("dark",dark).apply()},enabled=!busy){Text(t("Switch theme","تغيير المظهر"))}
+                                }
                             }
-                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                                if(current==null){
-                                    Text(t("Your creative studio","استوديو الإبداع"),style=MaterialTheme.typography.headlineMedium)
-                                    Text(t("Choose a photo to edit privately on your phone.","اختر صورة لتعديلها محلياً على هاتفك."))
-                                    Card(Modifier.fillMaxWidth()){Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                                        Text("✦  "+t("AI portrait cutout","عزل الأشخاص بالذكاء الاصطناعي"))
-                                        Text("◩  "+t("Color & light","الألوان والإضاءة"))
-                                        Text("⌗  "+t("Crop & rotate","قص وتدوير"))
-                                        Text("⇩  "+t("Export & share","حفظ ومشاركة"))
-                                    }}
-                                    Button(onClick={try{camera.launch(null)}catch(e:Exception){message=t("Camera unavailable","الكاميرا غير متاحة")}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Quick camera (preview quality)","تصوير سريع (جودة معاينة)"))}
-                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=autosave,onCheckedChange={autosave=it;prefs.edit().putBoolean("autosave",it).apply()},enabled=!busy);Text(t("Automatic local recovery","حفظ مسودة محلية تلقائياً"))}
-                                    if(draftExists)Row{
-                                        OutlinedButton(onClick={busy=true;scope.launch{
-                                            try{val d=withContext(Dispatchers.IO){DraftStore.open(this@MainActivity)};original=d.original;current=d.edited;history.clear();history.addAll(d.history);redo=null;saved=null;compare=false;target=null;layer=null;palette=emptyList()}
-                                            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Recovery failed","تعذر استرداد المسودة")}finally{busy=false}
-                                        }},enabled=!busy){Text(t("Resume draft","استكمال المسودة"))}
-                                        TextButton(onClick={discard=true},enabled=!busy){Text(t("Delete draft","حذف المسودة"))}
-                                    }
-                                    Text(t("Document studio","استوديو المستندات"),style=MaterialTheme.typography.titleLarge)
-                                    OutlinedButton(onClick={batchMode="documents";multi.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Select pages (up to 9)","اختيار صفحات (حتى 9)"))}
-                                    if(docPages.isNotEmpty()){
-                                        for((i,uri) in docPages.withIndex())Row(verticalAlignment=Alignment.CenterVertically){
-                                            Text(t("Page ","صفحة ")+(i+1),Modifier.weight(1f))
-                                            TextButton(onClick={docPages=docPages.toMutableList().apply{add(i-1,removeAt(i))};pdfUri=null},enabled=!busy&&i>0){Text("↑")}
-                                            TextButton(onClick={docPages=docPages.toMutableList().apply{add(i+1,removeAt(i))};pdfUri=null},enabled=!busy&&i<docPages.lastIndex){Text("↓")}
-                                            TextButton(onClick={docPages=docPages.filterIndexed{j,_->j!=i};pdfUri=null},enabled=!busy){Text(t("Remove","حذف"))}
-                                        }
-                                        Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=cleanDoc,onCheckedChange={cleanDoc=it;pdfUri=null},enabled=!busy);Text(t("Grayscale cleanup","تحسين المستند بالرمادي"))}
-                                        Button(onClick={val pages=docPages;val clean=cleanDoc;busy=true;scope.launch{
-                                            try{pdfUri=withContext(Dispatchers.IO){CreativeEngine.pdf(this@MainActivity,pages,clean)};message=t("PDF saved in Downloads","تم حفظ PDF في التنزيلات")}
-                                            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("PDF failed","فشل حفظ PDF")}finally{busy=false}
-                                        }},enabled=!busy&&pdfUri==null){Text(t("Export multi-page PDF","تصدير PDF متعدد الصفحات"))}
-                                        pdfUri?.let{uri->TextButton(onClick={startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="application/pdf";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)},null))},enabled=!busy){Text(t("Share PDF","مشاركة PDF"))}}
-                                    }
-                                    Text(t("Create & batch","التجميع والمعالجة الجماعية"),style=MaterialTheme.typography.titleLarge)
-                                    for((mode,label) in listOf("collage" to t("Collage (2–9 photos)","تجميع 2–9 صور"),"enhance" to t("Batch enhance","تحسين جماعي"),"cutout" to t("Batch portrait cutout","عزل أشخاص جماعي"),"resize" to t("Batch resize 1080","تغيير المقاسات جماعياً"),"compress" to t("Batch compress JPEG","ضغط الصور جماعياً"))){
-                                        OutlinedButton(onClick={batchMode=mode;multi.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(label)}
-                                    }
-                                    Text(t("Saved projects","المشاريع المحفوظة"),style=MaterialTheme.typography.titleLarge)
-                                    if(projects.isEmpty())Text(t("No saved projects","لا توجد مشاريع محفوظة"))
-                                    for(entry in projects){
-                                        Row(verticalAlignment=Alignment.CenterVertically){
-                                            Text(entry.name,modifier=Modifier.weight(1f))
-                                            TextButton(enabled=!busy,onClick={busy=true;scope.launch{
-                                                try{val pair=withContext(Dispatchers.IO){ProjectStore.open(this@MainActivity,entry.id)};original=pair.first;current=pair.second;history.clear();redo=null;saved=null;compare=false;target=null}
-                                                catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Cannot open project","تعذر فتح المشروع")}finally{busy=false}
-                                            }}){Text(t("Open","فتح"))}
-                                            TextButton(onClick={deleteProject=entry},enabled=!busy){Text(t("Delete","حذف"))}
-                                        }
-                                    }
-                                    if(BuildConfig.DEBUG&&adsReady){
-                                        Text(t("Optional test rewards: ","مكافآت تجريبية اختيارية: ")+testRewards)
-                                        OutlinedButton(onClick={testAds.reward({testRewards++},{message=t("Test ad not available","الإعلان التجريبي غير متاح")})},enabled=!busy){Text(t("Watch test ad for one demo credit","شاهد إعلاناً تجريبياً للحصول على رصيد تجريبي"))}
-                                    }
-                                } else {
-                                    val preview=if(compare) original else current
+                        }){
+                        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal=12.dp,vertical=6.dp)) {
+                            val sectionKey=if(editing)editorGroup else homeGroup
+                            val sectionList=if(editing)editorSections else homeSections
+                            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()){
+                                TextButton(onClick={scope.launch{drawer.open()}},enabled=!busy,contentPadding=PaddingValues(horizontal=8.dp)){Text("☰",style=MaterialTheme.typography.headlineSmall)}
+                                Column(Modifier.weight(1f)){
+                                    Text("Photo Studio AI",style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    Text(sectionList.firstOrNull{it.first==sectionKey}?.second?:"",style=MaterialTheme.typography.labelSmall)
+                                }
+                                if(editing){TextButton(onClick={chooseGroup("export")},enabled=!busy){Text(t("Save","حفظ"))};TextButton(onClick={confirmClose=true},enabled=!busy){Text("×")}}
+                                else TextButton(onClick={ar=!ar;prefs.edit().putBoolean("arabic",ar).apply()},enabled=!busy){Text(if(ar)"EN" else "عربي")}
+                            }
+                            HorizontalDivider()
+                                                        if(editing){
+                                BoxWithConstraints(Modifier.fillMaxWidth().weight(0.43f),contentAlignment=Alignment.Center){
+                                    val previewLimit=maxHeight
+                                                                        val preview=if(compare) original else if(editorGroup=="adjust") adjustmentPreview?:current else current
                                     preview?.let { photo ->
                                         BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
                                             val ratio=photo.width.toFloat()/photo.height
-                                            val imageWidth=minOf(maxWidth,340.dp*ratio)
+                                            val imageWidth=minOf(maxWidth,previewLimit*ratio)
                                             Image(photo.asImageBitmap(),t("Image preview","معاينة الصورة"),Modifier.width(imageWidth).aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(Color(0xFF555555))
-                                                .pointerInput(retouch,mark,busy,compare,brush,photo){
-                                                    if((retouch||mark) && !busy && !compare)detectTapGestures{ point->
+                                                .pointerInput(retouch,mark,busy,compare,brush,photo,editorGroup){
+                                                    if((retouch||mark) && editorGroup!="adjust" && !busy && !compare)detectTapGestures{ point->
                                                         val x=point.x/size.width
                                                         val y=point.y/size.height
                                                         if(mark){target=Offset(x,y)}else apply{AdvancedEngine.retouch(it,x,y,brush)}
@@ -318,17 +324,53 @@ class MainActivity : ComponentActivity() {
                                                 },contentScale=ContentScale.FillBounds)
                                         }
                                     }
-                                    if(target!=null)Text(t("Removal center selected","تم تحديد مركز الإزالة"))
-                                    Text(t("Working image","الصورة الحالية")+"  "+current?.width+" × "+current?.height)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        OutlinedButton(onClick={compare=!compare},enabled=!busy){Text(t("Before / after","قبل / بعد"))}
-                                        OutlinedButton(onClick={if(history.isNotEmpty()){redo=current;current=history.removeAt(history.lastIndex);saved=null;compare=false;ocr=null}},enabled=!busy&&history.isNotEmpty()){Text(t("Undo","تراجع"))}
+
+                                }
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                    TextButton(onClick={compare=!compare},enabled=!busy){Text(t("Before / after","قبل / بعد"))}
+                                    TextButton(onClick={if(history.isNotEmpty()){strength=0;redo=current;current=history.removeAt(history.lastIndex);saved=null;compare=false;ocr=null}},enabled=!busy&&history.isNotEmpty()){Text(t("Undo","تراجع"))}
+                                    TextButton(onClick={redo?.let{r->strength=0;current?.let{history.add(it)};current=r;redo=null;saved=null;compare=false}},enabled=!busy&&redo!=null){Text(t("Redo","إعادة"))}
+                                    TextButton(onClick={original?.let{b->strength=0;apply{b}}},enabled=!busy){Text(t("Original","الأصل"))}
+                                }
+                                Text((current?.width?:0).toString()+" × "+(current?.height?:0)+(if(target!=null)" • "+t("Selected","تم التحديد") else ""),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    for((key,label) in editorSections){FilterChip(selected=editorGroup==key,onClick={chooseGroup(key)},enabled=!busy,label={Text(label)})}
+                                }
+                            }
+
+                            Column(Modifier.weight(if(editing)0.57f else 1f).fillMaxWidth().padding(top=8.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                if(editing){
+                                    when(editorGroup){
+                                        "adjust"->{                                    Text(t("Select an adjustment","اختر نوع التعديل"),style=MaterialTheme.typography.titleMedium)
+                                    var toolMenu by remember { mutableStateOf(false) }
+                                    Box(Modifier.fillMaxWidth()){
+                                        OutlinedButton(onClick={toolMenu=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(adjustmentTools.first{it.first==adjustTool}.second,Modifier.weight(1f));Text("▾")}
+                                        DropdownMenu(expanded=toolMenu,onDismissRequest={toolMenu=false}){
+                                            adjustmentTools.forEach{(key,label)->DropdownMenuItem(text={Text(label)},onClick={adjustTool=key;strength=0;compare=false;toolMenu=false})}
+                                        }
                                     }
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        OutlinedButton(onClick={redo?.let{r->current?.let{history.add(it)};current=r;redo=null;saved=null;compare=false}},enabled=!busy&&redo!=null){Text(t("Redo","إعادة"))}
-                                        OutlinedButton(onClick={original?.let{b->apply{b}}},enabled=!busy){Text(t("Reset","استعادة الأصل"))}
+                                    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
+                                        Column(Modifier.padding(12.dp)){
+                                            Row(verticalAlignment=Alignment.CenterVertically){
+                                                Text(t("Intensity","قوة التأثير"),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                                                Text(strength.toString()+"%",style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary)
+                                            }
+                                            Row(verticalAlignment=Alignment.CenterVertically){
+                                                OutlinedButton(onClick={strength=(strength-1).coerceAtLeast(0);compare=false},enabled=!busy&&strength>0,contentPadding=PaddingValues(0.dp),modifier=Modifier.width(44.dp)){Text("−")}
+                                                Slider(value=strength.toFloat(),onValueChange={strength=it.roundToInt().coerceIn(0,100);compare=false},valueRange=0f..100f,enabled=!busy,modifier=Modifier.weight(1f).padding(horizontal=8.dp))
+                                                OutlinedButton(onClick={strength=(strength+1).coerceAtMost(100);compare=false},enabled=!busy&&strength<100,contentPadding=PaddingValues(0.dp),modifier=Modifier.width(44.dp)){Text("+")}
+                                            }
+                                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){for(p in listOf(0,25,50,75,100))Text(p.toString()+"%",style=MaterialTheme.typography.labelSmall)}
+                                            if(previewFailed)Text(t("Preview unavailable; apply to render full image.","المعاينة غير متاحة؛ طبّق لإجراء التعديل على الصورة."),style=MaterialTheme.typography.bodySmall)
+                                            Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                OutlinedButton(onClick={strength=0;compare=false},enabled=!busy&&strength>0,modifier=Modifier.weight(1f)){Text(t("Reset","تصفير"))}
+                                                Button(onClick={val key=adjustTool;val p=strength;strength=0;apply{AdjustmentEngine.apply(it,key,p)}},enabled=!busy&&strength>0,modifier=Modifier.weight(1f)){Text(t("Apply","تطبيق"))}
+                                            }
+                                        }
                                     }
-                                    Text(t("Edit tools","أدوات التعديل"),style=MaterialTheme.typography.titleLarge)
+                                    Text(t("Live preview • 0% original • 100% full effect","معاينة مباشرة • 0% بدون تأثير • 100% أقصى تأثير"),style=MaterialTheme.typography.bodySmall)
+}
+                                        "crop"->{                                    Text(t("Edit tools","أدوات التعديل"),style=MaterialTheme.typography.titleLarge)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         OutlinedButton(onClick={apply{ImageEngine.rotate(it)}},enabled=!busy){Text(t("Rotate","تدوير"))}
                                         OutlinedButton(onClick={apply{ImageEngine.flip(it)}},enabled=!busy){Text(t("Flip","عكس"))}
@@ -337,11 +379,6 @@ class MainActivity : ComponentActivity() {
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         OutlinedButton(onClick={apply{ImageEngine.crop(it,9f/16f)}},enabled=!busy){Text("9:16")}
                                         OutlinedButton(onClick={apply{ImageEngine.crop(it,16f/9f)}},enabled=!busy){Text("16:9")}
-                                        OutlinedButton(onClick={apply{ImageEngine.adjust(it,0f,1f,0f)}},enabled=!busy){Text(t("B&W","رمادي"))}
-                                    }
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        OutlinedButton(onClick={apply{ImageEngine.adjust(it,18f,1f,1f)}},enabled=!busy){Text(t("Brighten","تفتيح"))}
-                                        OutlinedButton(onClick={apply{ImageEngine.adjust(it,0f,1.12f,1.15f)}},enabled=!busy){Text(t("Color boost","تحسين الألوان"))}
                                     }
                                     OutlinedButton(onClick={margins=listOf(0f,0f,0f,0f);customCrop=true},enabled=!busy){Text(t("Custom crop","قص مخصص"))}
                                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -353,60 +390,30 @@ class MainActivity : ComponentActivity() {
                                     Slider(value=angle,onValueChange={angle=it},valueRange=-45f..45f,enabled=!busy)
                                     OutlinedButton(onClick={val a=angle;apply{CreativeEngine.rotate(it,a)};angle=0f},enabled=!busy&&angle!=0f){Text(t("Apply rotation","تطبيق الميل"))}
                                     OutlinedButton(onClick={apply{CreativeEngine.document(it)}},enabled=!busy){Text(t("Document cleanup","تحسين المستند"))}
-                                    Button(onClick={apply{ImageEngine.cutout(it)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("✦ "+t("Remove portrait background","إزالة خلفية الأشخاص"))}
+}
+                                        "background"->{                                    Button(onClick={apply{ImageEngine.cutout(it)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("✦ "+t("Remove portrait background","إزالة خلفية الأشخاص"))}
                                     Text(t("AI & enhancement","الذكاء الاصطناعي والتحسين"),style=MaterialTheme.typography.titleLarge)
                                     Button(onClick={apply{AdvancedEngine.subject(it)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("AI remove background: objects & pets","إزالة خلفية الأشياء والحيوانات AI"))}
                                     Text(t("General AI model may need a first-time download. Processing stays on device.","قد يحتاج النموذج إلى تنزيل أول مرة؛ المعالجة داخل الهاتف."),style=MaterialTheme.typography.bodySmall)
-                                    OutlinedButton(onClick={apply{AdvancedEngine.enhance(it)}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Auto enhance (local)","تحسين تلقائي محلي"))}
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        OutlinedButton(onClick={apply{AdvancedEngine.detail(it,true)}},enabled=!busy){Text(t("Sharpen","حدة"))}
-                                        OutlinedButton(onClick={apply{AdvancedEngine.detail(it,false)}},enabled=!busy){Text(t("Smooth noise","تقليل التشويش"))}
-                                    }
-                                    Text(t("Light and color","الإضاءة والألوان"),style=MaterialTheme.typography.titleLarge)
-                                    Text(t("Brightness","السطوع")+" "+brightness.toInt())
-                                    Slider(value=brightness,onValueChange={brightness=it},valueRange=-80f..80f,enabled=!busy)
-                                    Text(t("Contrast","التباين"))
-                                    Slider(value=contrast,onValueChange={contrast=it},valueRange=.5f..1.8f,enabled=!busy)
-                                    Text(t("Saturation","التشبع"))
-                                    Slider(value=saturation,onValueChange={saturation=it},valueRange=0f..2f,enabled=!busy)
-                                    OutlinedButton(onClick={val b=brightness;val c=contrast;val s=saturation;apply{ImageEngine.adjust(it,b,c,s)};brightness=0f;contrast=1f;saturation=1f},enabled=!busy){Text(t("Apply adjustments","تطبيق التعديلات"))}
-                                    Text(t("Filters","الفلاتر"),style=MaterialTheme.typography.titleLarge)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                        OutlinedButton(onClick={apply{AdvancedEngine.filter(it,"sepia")}},enabled=!busy){Text(t("Sepia","قديم"))}
-                                        OutlinedButton(onClick={apply{AdvancedEngine.filter(it,"warm")}},enabled=!busy){Text(t("Warm","دافئ"))}
-                                        OutlinedButton(onClick={apply{AdvancedEngine.filter(it,"cool")}},enabled=!busy){Text(t("Cool","بارد"))}
-                                    }
-                                    OutlinedButton(onClick={apply{AdvancedEngine.vignette(it)}},enabled=!busy){Text(t("Vignette","تظليل الحواف"))}
                                     Text(t("Background fill","لون الخلفية"),style=MaterialTheme.typography.titleMedium)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         OutlinedButton(onClick={apply{AdvancedEngine.background(it,android.graphics.Color.WHITE)}},enabled=!busy){Text(t("White","أبيض"))}
                                         OutlinedButton(onClick={apply{AdvancedEngine.background(it,android.graphics.Color.BLACK)}},enabled=!busy){Text(t("Black","أسود"))}
                                         OutlinedButton(onClick={apply{AdvancedEngine.background(it,0xFFB4A2FF.toInt())}},enabled=!busy){Text(t("Purple","بنفسجي"))}
                                     }
-                                    Text(t("Local spot retouch (not AI)","إصلاح بقع محلي (بدون AI)"),style=MaterialTheme.typography.titleLarge)
+}
+                                        "retouch"->{                                    Text(t("Local spot retouch (not AI)","إصلاح بقع محلي (بدون AI)"),style=MaterialTheme.typography.titleLarge)
                                     Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=retouch,onCheckedChange={retouch=it;mark=false;compare=false},enabled=!busy);Text(t("Tap the image to retouch a small spot","اضغط على الصورة لإصلاح منطقة صغيرة"))}
                                     if(retouch){Slider(value=brush,onValueChange={brush=it},valueRange=0.015f..0.18f,enabled=!busy)}
-                                    Text(t("Resize (standard interpolation)","تغيير المقاس (تكبير تقليدي)"),style=MaterialTheme.typography.titleMedium)
+}
+                                        "resize"->{                                    Text(t("Resize (standard interpolation)","تغيير المقاس (تكبير تقليدي)"),style=MaterialTheme.typography.titleMedium)
                                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                         for(edge in listOf(720,1080,2048)){OutlinedButton(onClick={apply{AdvancedEngine.resize(it,edge)}},enabled=!busy){Text(edge.toString())}}
                                     }
                                     OutlinedButton(onClick={apply{AdvancedEngine.resize(it,minOf(4096,maxOf(it.width,it.height)*2))}},enabled=!busy){Text(t("2× resize (not AI)","تكبير 2× تقليدي"))}
-                                    OutlinedTextField(value=tx,onValueChange={tx=it.take(120)},label={Text(t("Caption / signature","نص / توقيع"))},modifier=Modifier.fillMaxWidth(),enabled=!busy,singleLine=true)
+}
+                                        "design"->{                                    OutlinedTextField(value=tx,onValueChange={tx=it.take(120)},label={Text(t("Caption / signature","نص / توقيع"))},modifier=Modifier.fillMaxWidth(),enabled=!busy,singleLine=true)
                                     OutlinedButton(onClick={val text=tx;apply{AdvancedEngine.addText(it,text)}},enabled=!busy&&tx.isNotBlank()){Text(t("Add text","إضافة النص"))}
-                                    OutlinedButton(onClick={
-                                        val b=current?:return@OutlinedButton
-                                        busy=true;message=""
-                                        scope.launch{
-                                            try{ocr=withContext(Dispatchers.Default){AdvancedEngine.text(b)}}
-                                            catch(e:kotlinx.coroutines.CancellationException){throw e}
-                                            catch(e:Exception){message=t("OCR failed","فشل استخراج النص")}
-                                            finally{busy=false}
-                                        }
-                                    },enabled=!busy){Text(t("Extract Latin text (OCR)","استخراج النص اللاتيني OCR"))}
-                                    ocr?.let{result->
-                                        Text(if(result.isBlank())t("No supported text found","لم يتم العثور على نص مدعوم") else result)
-                                        OutlinedButton(onClick={val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OCR",result))},enabled=result.isNotBlank()){Text(t("Copy text","نسخ النص"))}
-                                    }
                                     Text(t("Image overlay","طبقة صورة إضافية"),style=MaterialTheme.typography.titleLarge)
                                     OutlinedButton(onClick={layerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy){Text(t("Select overlay","اختيار الطبقة"))}
                                     layer?.let{overlay->
@@ -436,7 +443,23 @@ class MainActivity : ComponentActivity() {
                                             TextButton(onClick={val cb=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;cb.setPrimaryClip(android.content.ClipData.newPlainText("HEX",hex))}){Text(t("Copy","نسخ"))}
                                         }
                                     }
-                                    Text(t("Export format","صيغة الحفظ"))
+}
+                                        "ocr"->{                                    OutlinedButton(onClick={
+                                        val b=current?:return@OutlinedButton
+                                        busy=true;message=""
+                                        scope.launch{
+                                            try{ocr=withContext(Dispatchers.Default){AdvancedEngine.text(b)}}
+                                            catch(e:kotlinx.coroutines.CancellationException){throw e}
+                                            catch(e:Exception){message=t("OCR failed","فشل استخراج النص")}
+                                            finally{busy=false}
+                                        }
+                                    },enabled=!busy){Text(t("Extract Latin text (OCR)","استخراج النص اللاتيني OCR"))}
+                                    ocr?.let{result->
+                                        Text(if(result.isBlank())t("No supported text found","لم يتم العثور على نص مدعوم") else result)
+                                        OutlinedButton(onClick={val clipboard=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OCR",result))},enabled=result.isNotBlank()){Text(t("Copy text","نسخ النص"))}
+                                    }
+}
+                                        "export"->{                                    Text(t("Export format","صيغة الحفظ"))
                                     Column {
                                         for(f in listOf("PNG","JPEG","WEBP","PDF")){
                                             Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=format==f,onClick={format=f;saved=null},enabled=!busy);Text(f)}
@@ -465,9 +488,81 @@ class MainActivity : ComponentActivity() {
                                             catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Project save failed","فشل حفظ المشروع")}finally{busy=false}
                                         }
                                     },enabled=!busy){Text(t("Save editable project","حفظ مشروع قابل للاستكمال"))}
-                                    OutlinedButton(onClick={current=null;original=null;history.clear();saved=null;redo=null;ocr=null;target=null;compare=false;mark=false;retouch=false;layer=null;palette=emptyList();if(adsReady&&sessionExports>=3){testAds.transition();sessionExports=0}},enabled=!busy){Text(t("Close editor / home","إغلاق المحرر / الرئيسية"))}
+}
+                                    }
+                                }else{
+                                    when(homeGroup){
+                                        "home"->{                                    Text(t("Your creative studio","استوديو الإبداع"),style=MaterialTheme.typography.headlineMedium)
+                                    Text(t("Choose a photo to start editing.","اختر صورة لبدء التعديل."))
+                                    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)){
+                                        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                            Text("✦ Photo Studio AI",style=MaterialTheme.typography.titleLarge)
+                                            Text(t("Enhance • Edit • Create","تحسين • تعديل • إبداع"))
+                                            Button(onClick={picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Choose photo","اختيار صورة"))}
+                                                                                Button(onClick={try{camera.launch(null)}catch(e:Exception){message=t("Camera unavailable","الكاميرا غير متاحة")}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Quick camera (preview quality)","تصوير سريع (جودة معاينة)"))}
+
+                                        }
+                                    }
+                                    for((key,label) in homeSections.filter{it.first!="home"}){
+                                        OutlinedButton(onClick={chooseGroup(key)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f));Text("›")}
+                                    }
+}
+                                        "documents"->{                                    Text(t("Document studio","استوديو المستندات"),style=MaterialTheme.typography.titleLarge)
+                                    OutlinedButton(onClick={batchMode="documents";multi.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Select pages (up to 9)","اختيار صفحات (حتى 9)"))}
+                                    if(docPages.isNotEmpty()){
+                                        for((i,uri) in docPages.withIndex())Row(verticalAlignment=Alignment.CenterVertically){
+                                            Text(t("Page ","صفحة ")+(i+1),Modifier.weight(1f))
+                                            TextButton(onClick={docPages=docPages.toMutableList().apply{add(i-1,removeAt(i))};pdfUri=null},enabled=!busy&&i>0){Text("↑")}
+                                            TextButton(onClick={docPages=docPages.toMutableList().apply{add(i+1,removeAt(i))};pdfUri=null},enabled=!busy&&i<docPages.lastIndex){Text("↓")}
+                                            TextButton(onClick={docPages=docPages.filterIndexed{j,_->j!=i};pdfUri=null},enabled=!busy){Text(t("Remove","حذف"))}
+                                        }
+                                        Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=cleanDoc,onCheckedChange={cleanDoc=it;pdfUri=null},enabled=!busy);Text(t("Grayscale cleanup","تحسين المستند بالرمادي"))}
+                                        Button(onClick={val pages=docPages;val clean=cleanDoc;busy=true;scope.launch{
+                                            try{pdfUri=withContext(Dispatchers.IO){CreativeEngine.pdf(this@MainActivity,pages,clean)};message=t("PDF saved in Downloads","تم حفظ PDF في التنزيلات")}
+                                            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("PDF failed","فشل حفظ PDF")}finally{busy=false}
+                                        }},enabled=!busy&&pdfUri==null){Text(t("Export multi-page PDF","تصدير PDF متعدد الصفحات"))}
+                                        pdfUri?.let{uri->TextButton(onClick={startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="application/pdf";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)},null))},enabled=!busy){Text(t("Share PDF","مشاركة PDF"))}}
+                                    }
+}
+                                        "batch"->{                                    Text(t("Create & batch","التجميع والمعالجة الجماعية"),style=MaterialTheme.typography.titleLarge)
+                                    for((mode,label) in listOf("collage" to t("Collage (2–9 photos)","تجميع 2–9 صور"),"enhance" to t("Batch enhance","تحسين جماعي"),"cutout" to t("Batch portrait cutout","عزل أشخاص جماعي"),"resize" to t("Batch resize 1080","تغيير المقاسات جماعياً"),"compress" to t("Batch compress JPEG","ضغط الصور جماعياً"))){
+                                        OutlinedButton(onClick={batchMode=mode;multi.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(label)}
+                                    }
+}
+                                        "projects"->{                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=autosave,onCheckedChange={autosave=it;prefs.edit().putBoolean("autosave",it).apply()},enabled=!busy);Text(t("Automatic local recovery","حفظ مسودة محلية تلقائياً"))}
+                                    if(draftExists)Row{
+                                        OutlinedButton(onClick={busy=true;scope.launch{
+                                            try{val d=withContext(Dispatchers.IO){DraftStore.open(this@MainActivity)};original=d.original;current=d.edited;history.clear();history.addAll(d.history);redo=null;saved=null;compare=false;target=null;layer=null;palette=emptyList()}
+                                            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Recovery failed","تعذر استرداد المسودة")}finally{busy=false}
+                                        }},enabled=!busy){Text(t("Resume draft","استكمال المسودة"))}
+                                        TextButton(onClick={discard=true},enabled=!busy){Text(t("Delete draft","حذف المسودة"))}
+                                    }
+                                    Text(t("Saved projects","المشاريع المحفوظة"),style=MaterialTheme.typography.titleLarge)
+                                    if(projects.isEmpty())Text(t("No saved projects","لا توجد مشاريع محفوظة"))
+                                    for(entry in projects){
+                                        Row(verticalAlignment=Alignment.CenterVertically){
+                                            Text(entry.name,modifier=Modifier.weight(1f))
+                                            TextButton(enabled=!busy,onClick={busy=true;scope.launch{
+                                                try{val pair=withContext(Dispatchers.IO){ProjectStore.open(this@MainActivity,entry.id)};original=pair.first;current=pair.second;history.clear();redo=null;saved=null;compare=false;target=null}
+                                                catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){message=t("Cannot open project","تعذر فتح المشروع")}finally{busy=false}
+                                            }}){Text(t("Open","فتح"))}
+                                            TextButton(onClick={deleteProject=entry},enabled=!busy){Text(t("Delete","حذف"))}
+                                        }
+                                    }
+}
+                                        "settings"->{                                    Text(t("Appearance & language","المظهر واللغة"),style=MaterialTheme.typography.titleLarge)
+                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=ar,onCheckedChange={ar=it;prefs.edit().putBoolean("arabic",it).apply()});Text(t("Arabic interface","واجهة عربية"))}
+                                    Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=dark,onCheckedChange={dark=it;prefs.edit().putBoolean("dark",it).apply()});Text(t("Dark theme","الوضع الداكن"))}
+                                    OutlinedButton(onClick={aiSettings=true},enabled=!busy){Text(t("AI server","خادم الذكاء الاصطناعي"))}
+                                                                        if(BuildConfig.DEBUG&&adsReady){
+                                        Text(t("Optional test rewards: ","مكافآت تجريبية اختيارية: ")+testRewards)
+                                        OutlinedButton(onClick={testAds.reward({testRewards++},{message=t("Test ad not available","الإعلان التجريبي غير متاح")})},enabled=!busy){Text(t("Watch test ad for one demo credit","شاهد إعلاناً تجريبياً للحصول على رصيد تجريبي"))}
+                                    }
+
+}
+                                    }
                                 }
-                                Text(t("Advanced AI (optional self-hosted server)","ذكاء اصطناعي متقدم (خادم ذاتي اختياري)"),style=MaterialTheme.typography.titleLarge)
+                                if(sectionKey=="ai"){                                Text(t("Advanced AI (optional self-hosted server)","ذكاء اصطناعي متقدم (خادم ذاتي اختياري)"),style=MaterialTheme.typography.titleLarge)
                                 OutlinedButton(onClick={aiSettings=true},enabled=!busy){Text(t("Configure AI server","إعداد خادم AI"))}
                                 OutlinedTextField(value=aiPrompt,onValueChange={aiPrompt=it.take(500)},label={Text(t("AI prompt","الأمر النصي"))},enabled=!busy,modifier=Modifier.fillMaxWidth())
                                 val configured=endpoint.startsWith("https://")&&token.isNotBlank()
@@ -479,14 +574,15 @@ class MainActivity : ComponentActivity() {
                                     OutlinedButton(onClick={pendingTask=task},enabled=!busy&&configured&&(task=="generate"||current!=null)&&(task!="remove"||target!=null)&&(task !in listOf("generate","edit")||aiPrompt.isNotBlank()),modifier=Modifier.fillMaxWidth()){Text(label)}
                                 }
                                 if(!configured)Text(t("Advanced tools disabled until a compatible server and token are configured.","الأدوات المتقدمة معطلة لحين إعداد خادم متوافق ومفتاح."))
-                                if(batchProgress.isNotEmpty())Text(batchProgress)
-                                Button(onClick={picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("Choose photo","اختيار صورة"))}
-                                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                if(message.isNotEmpty()) Text(message)
-                                if(draftError)Text(t("Draft autosave failed","فشل حفظ المسودة تلقائياً"))
-                                if(BuildConfig.DEBUG && current==null && adsReady) TestBanner()
-                                Text("V1.3 • Build 4",style=MaterialTheme.typography.labelSmall)
+}
+                                if(!editing&&sectionKey=="home"&&BuildConfig.DEBUG&&adsReady)TestBanner()
+                                Text("V1.4 • Build 5",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            if(batchProgress.isNotEmpty())Text(batchProgress)
+                            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if(message.isNotEmpty())Text(message,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            if(draftError)Text(t("Draft autosave failed","فشل حفظ المسودة تلقائياً"),style=MaterialTheme.typography.bodySmall)
+                        }
                         }
                     }
                 }

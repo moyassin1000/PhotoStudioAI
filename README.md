@@ -1,3 +1,6 @@
+# Photo Studio AI — V1.4 Build 5
+Build 4 CI verified. Build 5 redesigns navigation, keeps photo visible, groups existing tools and adds live 0–100% adjustment preview with full working-image apply. Advanced AI still requires configured self-hosted backend. Device and Build 5 CI verification pending.
+
 # Photo Studio AI — V1.3 Build 4
 Build 3 CI succeeded (APK, unsigned AAB, lint and unit tests). Build 4 adds source for preview-quality camera, ordered multi-page PDF, grayscale document cleanup, local automatic recovery draft (up to two bounded history snapshots), custom margin crop, circle crop, tilt, flattenable image overlay, four social/product templates, palette extraction and HEX copy. Previous features retained. No paid services or production ads. Advanced AI requires a compatible self-hosted server, model weights and configuration; not deployed. Build 4 and device behavior pending validation. Draft is bounded, not full history; overlay is flattened, not a full layer stack; camera uses preview resolution; document tool has no automatic perspective correction. See server/README.md and docs/FEATURE_STATUS.md.
 # Photo Studio AI — V1.2 Build 3

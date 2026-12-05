@@ -1,4 +1,6 @@
 # Changelog
+## 1.4 Build 5
+Reorganized home and editor into navigation drawer, contextual scrolling tool tabs, persistent photo preview, dropdown adjustment selection, 0–100% strength with one-percent controls and live reduced-size preview, explicit full-resolution apply and reset. No new paid services. CI pending.
 ## 1.3 Build 4
 Camera preview, document PDF, recovery draft, custom crop, circle/tilt, image overlay, social/product templates, palette. Build 3 CI passed; build 4 pending.
 ## 1.2 Build 3
