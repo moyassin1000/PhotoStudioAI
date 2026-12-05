@@ -41,7 +41,7 @@ jobs:
         run: |
           if [[ -z "$KEYSTORE" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "### Release signing is not configured. No release APK or AAB published." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Release signing is not configured. Unsigned intermediates are exported only for offline signing; no signed release published." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
@@ -99,4 +99,21 @@ jobs:
         with:
           name: Signing-certificate-SHA256
           path: release-output/certificate-sha256.txt
+          if-no-files-found: error
+      - name: Prepare unsigned intermediates for offline signing
+        if: steps.signing.outputs.ready == 'false' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleRelease :app:bundleRelease :app:lintRelease --stacktrace
+          mkdir -p offline-signing
+          cp app/build/outputs/apk/release/app-release-unsigned.apk offline-signing/
+          cp app/build/outputs/bundle/release/app-release.aab offline-signing/app-release-unsigned.aab
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline-signing/
+          sha256sum offline-signing/* > offline-signing/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'false' && github.ref == 'refs/heads/main'
+        with:
+          name: PhotoStudioAI-V1.7-Build8-UNSIGNED-intermediates-not-for-installation
+          path: offline-signing/
           if-no-files-found: error
