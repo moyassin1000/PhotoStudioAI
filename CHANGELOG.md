@@ -1,4 +1,6 @@
 # Changelog
+## 1.8 Build 9
+Harden photo import: memory-aware decoding, bounded sRGB software bitmaps, allocation retry, asynchronous on-demand thumbnail, bounded preview layout, delayed draft write, local redacted stack trace copying in Settings. Root cause not confirmed without device logs. Unit sizing tests added. CI/device verification pending.
 ## 1.7 Build 8
 Fix video Composition import conflict, configure stable PKCS12 release signing, verify expected signing certificate on APK and AAB, withhold distributable artifacts until secrets installed. CI pending.
 ## 1.6 Build 7

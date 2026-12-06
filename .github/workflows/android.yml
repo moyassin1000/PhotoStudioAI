@@ -114,6 +114,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'false' && github.ref == 'refs/heads/main'
         with:
-          name: PhotoStudioAI-V1.7-Build8-UNSIGNED-intermediates-not-for-installation
+          name: PhotoStudioAI-V1.8-Build9-UNSIGNED-intermediates-not-for-installation
           path: offline-signing/
           if-no-files-found: error

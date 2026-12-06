@@ -14,11 +14,16 @@ import kotlin.math.roundToInt
 
 object ImageEngine {
     fun decode(context: Context, uri: Uri): Bitmap {
-        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-            val ratio = minOf(1.0, 2048.0 / maxOf(info.size.width, info.size.height))
-            decoder.setTargetSize(maxOf(1,(info.size.width*ratio).roundToInt()), maxOf(1,(info.size.height*ratio).roundToInt()))
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val manager=context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val maxEdge=if(manager.isLowRamDevice||manager.memoryClass<=128)1280 else 2048
+        fun decodeAt(edge:Int):Bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver,uri)){decoder,info,_->
+            val (w,h)=ImportSizing.fit(info.size.width,info.size.height,edge)
+            decoder.setTargetSize(w,h)
+            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+            decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
         }
+        return try{decodeAt(maxEdge)}catch(e:OutOfMemoryError){decodeAt(768)}
     }
     fun rotate(src: Bitmap): Bitmap = Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postRotate(90f) }, true)
     fun flip(src: Bitmap): Bitmap = Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postScale(-1f,1f) }, true)

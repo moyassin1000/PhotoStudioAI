@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var billing: PremiumBilling
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReport.install(applicationContext)
         billing=PremiumBilling(this)
         testAds=TestAds(this){adsReady&&!billing.premium}
         billing.connect()
@@ -117,9 +118,9 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(current,original,autosave,busy){
             val o=original;val e=current
             if(autosave&&!busy&&o!=null&&e!=null){
-                delay(650);val snapshots=history.toList()
+                delay(1600);val snapshots=history.toList()
                 try{withContext(Dispatchers.IO){DraftStore.save(this@MainActivity,o,e,snapshots)};draftExists=true;draftError=false}
-                catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){draftError=true}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:OutOfMemoryError){draftError=true;CrashReport.record(this@MainActivity,e)}catch(e:Exception){draftError=true;CrashReport.record(this@MainActivity,e)}
             }
         }
         LaunchedEffect(Unit){projects=withContext(Dispatchers.IO){ProjectStore.list(this@MainActivity)}}
@@ -139,7 +140,15 @@ class MainActivity : ComponentActivity() {
         val adjustmentTools=listOf("brighten" to t("Brighten","تفتيح"),"darken" to t("Darken","تعتيم"),"enhance" to t("Auto enhance","تحسين تلقائي"),"contrast" to t("Contrast","تباين"),"softContrast" to t("Soft contrast","تقليل التباين"),"saturate" to t("Saturation","تشبع"),"desaturate" to t("Desaturate","تقليل التشبع"),"sharpen" to t("Sharpen","حدة"),"smooth" to t("Denoise","تقليل التشويش"),"sepia" to t("Sepia","قديم"),"warm" to t("Warm","دافئ"),"cool" to t("Cool","بارد"),"vignette" to t("Vignette","تظليل الحواف"))
         var adjustmentPreview by remember(current,adjustTool,editorGroup){mutableStateOf<Bitmap?>(null)}
         var previewFailed by remember(current,adjustTool,strength){mutableStateOf(false)}
-        val thumb=remember(current){current?.let{b->if(maxOf(b.width,b.height)<=480)b else AdvancedEngine.resize(b,480)}}
+        var thumb by remember(current){mutableStateOf<Bitmap?>(null)}
+        LaunchedEffect(current,editorGroup,strength,busy){
+            val b=current
+            if(b==null||editorGroup!="adjust"||strength==0||busy){thumb=null;return@LaunchedEffect}
+            try{thumb=withContext(Dispatchers.Default){if(maxOf(b.width,b.height)<=480)b else AdvancedEngine.resize(b,480)}}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:OutOfMemoryError){thumb=null;previewFailed=true}
+            catch(e:Exception){thumb=null;previewFailed=true}
+        }
         fun commitPending(after:()->Unit){
             if(busy)return
             val input=current
@@ -218,7 +227,8 @@ class MainActivity : ComponentActivity() {
             val b=thumb;val tool=adjustTool;val value=strength
             delay(45)
             try{adjustmentPreview=withContext(Dispatchers.Default){AdjustmentEngine.apply(b,tool,value)}}
-            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){adjustmentPreview=null;previewFailed=true}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:OutOfMemoryError){adjustmentPreview=null;previewFailed=true}
+            catch(e:Exception){adjustmentPreview=null;previewFailed=true}
         }
         BackHandler(enabled=!intro&&(drawer.isOpen||busy||editing||homeGroup!="home"||homeTrail.isNotEmpty())){goBack()}
 
@@ -244,7 +254,8 @@ class MainActivity : ComponentActivity() {
                         val b=withContext(Dispatchers.IO){ImageEngine.decode(this@MainActivity,uri)}
                         archiveSuspended();startNewSession();original=b;current=b;history.clear();saved=null;compare=false;redo=null;ocr=null;retouch=false;target=null;mark=false;layer=null;palette=emptyList()
                     } catch(e:kotlinx.coroutines.CancellationException){throw e}
-                    catch(e:Exception){message=t("Unable to open image.","تعذر فتح الصورة.")}
+                    catch(e:OutOfMemoryError){CrashReport.record(this@MainActivity,e);message=t("Not enough memory to open this photo. Try a smaller image.","الذاكرة غير كافية لفتح الصورة. جرّب صورة أصغر.")}
+                    catch(e:Exception){CrashReport.record(this@MainActivity,e);message=t("Unable to open image. Try JPG or PNG.","تعذر فتح الصورة. جرّب JPG أو PNG.")}
                     finally{busy=false}
                 }
             }
@@ -378,24 +389,23 @@ class MainActivity : ComponentActivity() {
                             }
                             HorizontalDivider()
                                                         if(editing){
-                                BoxWithConstraints(Modifier.fillMaxWidth().weight(0.43f),contentAlignment=Alignment.Center){
-                                    val previewLimit=maxHeight
-                                                                        val preview=if(compare) original else if(editorGroup=="adjust") adjustmentPreview?:current else current
-                                    preview?.let { photo ->
-                                        BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
-                                            val ratio=photo.width.toFloat()/photo.height
-                                            val imageWidth=minOf(maxWidth,previewLimit*ratio)
-                                            Image(photo.asImageBitmap(),t("Image preview","معاينة الصورة"),Modifier.width(imageWidth).aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(Color(0xFF555555))
-                                                .pointerInput(retouch,mark,busy,compare,brush,photo,editorGroup){
-                                                    if((retouch||mark) && editorGroup!="adjust" && !busy && !compare)detectTapGestures{ point->
-                                                        val x=point.x/size.width
-                                                        val y=point.y/size.height
-                                                        if(mark){target=Offset(x,y)}else apply{AdvancedEngine.retouch(it,x,y,brush)}
+                                BoxWithConstraints(Modifier.fillMaxWidth().weight(0.43f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+                                    val photo=if(compare)original else if(editorGroup=="adjust")adjustmentPreview?:current else current
+                                    if(photo!=null&&!photo.isRecycled&&maxWidth>0.dp&&maxHeight>0.dp&&maxWidth.value.isFinite()&&maxHeight.value.isFinite()){
+                                        val ratio=photo.width.toFloat()/photo.height.coerceAtLeast(1)
+                                        val w=minOf(maxWidth,maxHeight*ratio).coerceAtLeast(1.dp).coerceAtMost(maxWidth)
+                                        val h=(w/ratio).coerceAtLeast(1.dp).coerceAtMost(maxHeight)
+                                        Image(photo.asImageBitmap(),t("Image preview","معاينة الصورة"),Modifier.size(w,h)
+                                            .pointerInput(retouch,mark,busy,compare,brush,photo,editorGroup){
+                                                if((retouch||mark)&&editorGroup!="adjust"&&!busy&&!compare)detectTapGestures{p->
+                                                    if(size.width>0&&size.height>0){
+                                                        val x=(p.x/size.width).coerceIn(0f,1f)
+                                                        val y=(p.y/size.height).coerceIn(0f,1f)
+                                                        if(mark)target=Offset(x,y)else apply{AdvancedEngine.retouch(it,x,y,brush)}
                                                     }
-                                                },contentScale=ContentScale.FillBounds)
-                                        }
+                                                }
+                                            },contentScale=ContentScale.FillBounds)
                                     }
-
                                 }
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                     StudioText(onClick={compare=!compare},enabled=!busy){Text(t("Before / after","قبل / بعد"))}
@@ -642,6 +652,11 @@ class MainActivity : ComponentActivity() {
                                     }
 }
                                         "settings"->{                                    Text(t("Appearance & language","المظهر واللغة"),style=MaterialTheme.typography.titleLarge)
+                                    val crash=remember{CrashReport.read(this@MainActivity)}
+                                    if(crash.isNotBlank()){
+                                        Text(t("Last local error report","آخر تقرير خطأ محلي"),style=MaterialTheme.typography.titleSmall)
+                                        StudioSecondary(onClick={val cb=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;cb.setPrimaryClip(android.content.ClipData.newPlainText("Photo Studio AI diagnostic",crash));message=t("Diagnostic copied","تم نسخ تقرير الخطأ")},modifier=Modifier.fillMaxWidth()){Text(t("Copy diagnostic report","نسخ تقرير الخطأ"))}
+                                    }
                                     Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=ar,onCheckedChange={ar=it;prefs.edit().putBoolean("arabic",it).apply()});Text(t("Arabic interface","واجهة عربية"))}
                                     Row(verticalAlignment=Alignment.CenterVertically){Switch(checked=dark,onCheckedChange={dark=it;prefs.edit().putBoolean("dark",it).apply()});Text(t("Dark theme","الوضع الداكن"))}
                                     StudioSecondary(onClick={aiSettings=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(t("AI server","خادم الذكاء الاصطناعي"))}
@@ -667,7 +682,7 @@ class MainActivity : ComponentActivity() {
                                 if(!configured)Text(t("Advanced tools disabled until a compatible server and token are configured.","الأدوات المتقدمة معطلة لحين إعداد خادم متوافق ومفتاح."))
 }
                                 if(!editing&&sectionKey=="home"&&BuildConfig.ADS_ENABLED&&adsReady&&!billing.premium)TestBanner()
-                                Text("V1.7 • Build 8",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("V1.8 • Build 9",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if(batchProgress.isNotEmpty())Text(batchProgress)
                             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
